@@ -206,35 +206,79 @@ open class Prayer {
         return computeDayTimes()
     }
 
+    // return prayer times for a given date as local hours (not wrapped to 0..24)
+    func computeLocalTimes(_ year: Int, month: Int, day: Int, latitude: Double, longitude: Double, tZone: Double) -> [Double] {
+        lat = latitude
+        lng = longitude
+        timeZone = tZone
+        JDate = julianDate(year, month: month, day: day) - longitude / (15.0 * 24.0)
+        return computeDayHours()
+    }
+
     // return prayer times for a given date
     open func getPrayerTimes(_ date: Date, latitude: Double, longitude: Double) -> [String: String] {
-        let year = Calendar.current.component(.year, from: date)
-        let month = Calendar.current.component(.month, from: date)
-        let day = Calendar.current.component(.day, from: date)
-        let tZone = Double(TimeZone.current.secondsFromGMT()) / 60.0 / 60.0
+        let calendar = Calendar.current
+        let year = calendar.component(.year, from: date)
+        let month = calendar.component(.month, from: date)
+        let day = calendar.component(.day, from: date)
+        let tZone = Prayer.timeZoneOffsetHours(for: date, calendar: calendar)
         return getDatePrayerTimes(year, month: month, day: day, latitude: latitude, longitude: longitude, tZone: tZone)
     }
-    
-    static func getPrayerTimes(location: Location, date: Date, attributes: PrayerAttribute) -> PrayerTime? {
+
+    /// UTC offset, in hours, of the calendar's time zone on the day of `date`.
+    ///
+    /// The offset is read at local noon of that day rather than at the current moment, so
+    /// times for a day on the other side of a daylight-saving change get that day's offset.
+    /// Noon also keeps clear of the change itself, which happens at night.
+    static func timeZoneOffsetHours(for date: Date, calendar: Calendar = .current) -> Double {
+        let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
+        return Double(calendar.timeZone.secondsFromGMT(for: noon)) / 3600.0
+    }
+
+    static func getPrayerTimes(location: Location, date: Date, attributes: PrayerAttribute,
+                               calendar: Calendar = .current) -> PrayerTime? {
         let prayers = Prayer(method: attributes.method, asrJuristic: attributes.asrMethod,
                              adjustHighLats: attributes.adjustAngle, timeFormat: .time24)
-        
-        let calculatedTimes = prayers.getPrayerTimes(date, latitude: location.latitude,
-                                                     longitude: location.longitude)
-        // Check calculated prayer times for nullability.
-        guard let fajr = calculatedTimes["Fajr"], let sunrise = calculatedTimes["Sunrise"],
-              let dhuhr = calculatedTimes["Dhuhr"], let asr = calculatedTimes["Asr"],
-              let maghrib = calculatedTimes["Maghrib"], let isha = calculatedTimes["Isha"]
+        let year = calendar.component(.year, from: date)
+        let month = calendar.component(.month, from: date)
+        let day = calendar.component(.day, from: date)
+        let times = prayers.computeLocalTimes(year, month: month, day: day,
+                                              latitude: location.latitude, longitude: location.longitude,
+                                              tZone: timeZoneOffsetHours(for: date, calendar: calendar))
+
+        // Times are local hours of the requested day: [Fajr, Sunrise, Dhuhr, Asr, Sunset, Maghrib, Isha].
+        // A time that still can't be computed (for example sunrise during polar night) gives no result
+        // rather than a crash or a made-up time.
+        guard let fajr = localDate(hours: times[0], on: date, calendar: calendar),
+              let sunrise = localDate(hours: times[1], on: date, calendar: calendar),
+              let dhuhr = localDate(hours: times[2], on: date, calendar: calendar),
+              let asr = localDate(hours: times[3], on: date, calendar: calendar),
+              let maghrib = localDate(hours: times[5], on: date, calendar: calendar),
+              let isha = localDate(hours: times[6], on: date, calendar: calendar)
         else {
             return nil
         }
 
-        return PrayerTime(fajr: fajr.toDate(date),
-                          sunrise: sunrise.toDate(date),
-                          dhuhr: dhuhr.toDate(date),
-                          asr: asr.toDate(date),
-                          maghrib: maghrib.toDate(date),
-                          isha: isha.toDate(date))
+        return PrayerTime(fajr: fajr, sunrise: sunrise, dhuhr: dhuhr, asr: asr, maghrib: maghrib, isha: isha)
+    }
+
+    /// Turns a local time in hours since midnight of `date`'s day into a `Date`, rounded to the
+    /// nearest minute. Hours past 24 (an Isha after midnight) land on the next day and negative
+    /// hours (a Fajr before midnight) on the previous day, instead of wrapping onto the same day.
+    static func localDate(hours: Double, on date: Date, calendar: Calendar = .current) -> Date? {
+        guard hours.isFinite else { return nil }
+        let totalMinutes = Int(floor(hours * 60.0 + 0.5))
+        let dayOffset = Int(floor(Double(totalMinutes) / 1440.0))
+        let minuteOfDay = totalMinutes - dayOffset * 1440
+
+        guard let day = calendar.date(byAdding: .day, value: dayOffset, to: calendar.startOfDay(for: date)) else {
+            return nil
+        }
+        var components = calendar.dateComponents([.year, .month, .day], from: day)
+        components.hour = minuteOfDay / 60
+        components.minute = minuteOfDay % 60
+        components.second = 0
+        return calendar.date(from: components)
     }
 
     // set custom values for calculation parameters
@@ -369,13 +413,17 @@ open class Prayer {
 
     // compute prayer times at given julian date
     func computeDayTimes() -> [String: String] {
+        adjustTimesFormat(computeDayHours())
+    }
+
+    // compute prayer times at given julian date as local hours
+    func computeDayHours() -> [Double] {
         var times: [Double] = [5, 6, 12, 13, 18, 18, 18] // default times
         for _ in 1 ... numIterations {
             times = computeTimes(times)
         }
         times = adjustTimes(times)
-        times = tuneTimes(times)
-        return adjustTimesFormat(times)
+        return tuneTimes(times)
     }
 
     // adjust times in a prayer time array
@@ -398,6 +446,17 @@ open class Prayer {
 
         if adjustHighLats != .none {
             aTime = adjustHighLatTimes(aTime)
+        } else if aTime[0].isNaN || aTime[5].isNaN || aTime[6].isNaN {
+            // With no high-latitude rule, Fajr, Maghrib (angle-based methods) or Isha can't be
+            // computed on days when the sun never gets that far below the horizon, as happens in
+            // summer in northern Europe. Fill only those missing times with the angle-based rule,
+            // and keep every time that could be computed as it is.
+            adjustHighLats = .angleBased
+            let fallback = adjustHighLatTimes(aTime)
+            adjustHighLats = .none
+            for i in [0, 5, 6] where aTime[i].isNaN {
+                aTime[i] = fallback[i]
+            }
         }
 
         return aTime
@@ -500,7 +559,7 @@ open class Prayer {
     // Tune timings for adjustments
     // Set time offsets
     func tune(_ offsetTimes: [Double]) {
-        for i in 0 ... offsets.count { // offsetTimes length
+        for i in 0 ..< min(offsets.count, offsetTimes.count) { // offsetTimes length
             // should be 7 in order
             // of Fajr, Sunrise,
             // Dhuhr, Asr, Sunset,
