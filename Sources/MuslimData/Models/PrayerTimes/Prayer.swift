@@ -13,6 +13,8 @@ open class Prayer {
     open var caculationMethod: CalculationMethods = .makkah // CalculationMethods(rawValue:  4)! // caculation method
     open var asrJuristic: AsrJuristicMethods = .shafii // Juristic method for Asr
     var dhuhrMinutes: Int = 0 // minutes after mid-day for Dhuhr
+    var year: Int = 2000 // year of the date being calculated
+    var dayOfYear: Int = 1 // day of the year of the date being calculated (1 = 1 January)
     open var adjustHighLats: AdjustingMethods = .none // adjusting method for higher latitudes
     open var timeFormat: TimeForamts = .time24 // time format
     var prayerTimesCurrent: [Double] = []
@@ -44,6 +46,12 @@ open class Prayer {
         case jafari // Ithna Ashari
         case tehran // Institute of Geophysics, University of Tehran
         case custom // Custom Setting
+        // Added after `custom` so existing raw values don't change.
+        case dubai // UAE (General Authority of Islamic Affairs and Endowments)
+        case kuwait // Kuwait (Ministry of Awqaf and Islamic Affairs)
+        case qatar // Qatar (Ministry of Awqaf and Islamic Affairs)
+        case turkey // Turkey (Diyanet İşleri Başkanlığı), approximation
+        case moonsightingCommittee // Moonsighting Committee Worldwide (Khalid Shaukat)
     }
 
     // ------------------------------------------------------------
@@ -86,6 +94,20 @@ open class Prayer {
         .jafari: [16, 0, 4, 0, 14],
         .tehran: [17.7, 0, 4.5, 0, 14],
         .custom: [19.5, 1, 0, 0, 17.5],
+        .dubai: [18.2, 1, 0, 0, 18.2],
+        .kuwait: [18, 1, 0, 0, 17.5],
+        .qatar: [18, 1, 0, 1, 90],
+        .turkey: [18, 1, 0, 0, 17],
+        .moonsightingCommittee: [18, 1, 0, 0, 18],
+    ]
+
+    // Minutes added to each time by the method itself, before the user's own offsets, in the
+    // order [Fajr, Sunrise, Dhuhr, Asr, Sunset, Maghrib, Isha]. Values follow the Adhan library
+    // (github.com/batoulapps/adhan-swift, MIT), which matches each authority's published tables.
+    let methodAdjustments: [CalculationMethods: [Double]] = [
+        .dubai: [0, -3, 3, 3, 0, 3, 0],
+        .turkey: [0, -7, 5, 4, 0, 7, 0],
+        .moonsightingCommittee: [0, 0, 5, 0, 0, 3, 0],
     ]
 
     // ------------------------------------------------------------
@@ -197,6 +219,7 @@ open class Prayer {
     // -------------------- Interface Functions --------------------
     // return prayer times for a given date
     func getDatePrayerTimes(_ year: Int, month: Int, day: Int, latitude: Double, longitude: Double, tZone: Double) -> [String: String] {
+        setDay(year, month: month, day: day)
         lat = latitude
         lng = longitude
         timeZone = tZone
@@ -208,11 +231,24 @@ open class Prayer {
 
     // return prayer times for a given date as local hours (not wrapped to 0..24)
     func computeLocalTimes(_ year: Int, month: Int, day: Int, latitude: Double, longitude: Double, tZone: Double) -> [Double] {
+        setDay(year, month: month, day: day)
         lat = latitude
         lng = longitude
         timeZone = tZone
         JDate = julianDate(year, month: month, day: day) - longitude / (15.0 * 24.0)
         return computeDayHours()
+    }
+
+    // remember the year and day of the year, used by the Moonsighting Committee method
+    func setDay(_ year: Int, month: Int, day: Int) {
+        self.year = year
+        let daysBeforeMonth = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
+        let index = min(max(month, 1), 12) - 1
+        dayOfYear = daysBeforeMonth[index] + day + (month > 2 && Prayer.isLeapYear(year) ? 1 : 0)
+    }
+
+    static func isLeapYear(_ year: Int) -> Bool {
+        (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
     }
 
     // return prayer times for a given date
@@ -444,7 +480,10 @@ open class Prayer {
             aTime[6] = aTime[5] + parm[4] / 60
         }
 
-        if adjustHighLats != .none {
+        if caculationMethod == .moonsightingCommittee {
+            // The method has its own rule for Fajr and Isha, so the high-latitude setting is not used.
+            aTime = adjustMoonsightingTimes(aTime)
+        } else if adjustHighLats != .none {
             aTime = adjustHighLatTimes(aTime)
         } else if aTime[0].isNaN || aTime[5].isNaN || aTime[6].isNaN {
             // With no high-latitude rule, Fajr, Maghrib (angle-based methods) or Isha can't be
@@ -534,6 +573,79 @@ open class Prayer {
         return times
     }
 
+    // Moonsighting Committee: Fajr and Isha use 18 degrees, but never further from sunrise and
+    // sunset than a seasonal limit based on observations. At or above latitude 55 they start from
+    // one seventh of the night. Follows the Adhan library (github.com/batoulapps/adhan-swift, MIT).
+    func adjustMoonsightingTimes(_ timesParamter: [Double]) -> [Double] {
+        var times = timesParamter
+        let sunrise = times[1]
+        let sunset = times[4]
+        let nightTime = timeDiff(sunset, time2: sunrise) // sunset to sunrise
+
+        if lat >= 55 {
+            times[0] = sunrise - nightTime / 7
+            times[6] = sunset + nightTime / 7
+        }
+
+        let safeFajr = sunrise - Prayer.seasonAdjustedMorningTwilight(latitude: lat, dayOfYear: dayOfYear, year: year) / 60
+        if times[0].isNaN || times[0] < safeFajr {
+            times[0] = safeFajr
+        }
+
+        let safeIsha = sunset + Prayer.seasonAdjustedEveningTwilight(latitude: lat, dayOfYear: dayOfYear, year: year) / 60
+        if times[6].isNaN || times[6] > safeIsha {
+            times[6] = safeIsha
+        }
+
+        return times
+    }
+
+    // Minutes from Fajr to sunrise allowed by the Moonsighting Committee at this point of the year.
+    static func seasonAdjustedMorningTwilight(latitude: Double, dayOfYear: Int, year: Int) -> Double {
+        let a = 75 + ((28.65 / 55.0) * abs(latitude))
+        let b = 75 + ((19.44 / 55.0) * abs(latitude))
+        let c = 75 + ((32.74 / 55.0) * abs(latitude))
+        let d = 75 + ((48.10 / 55.0) * abs(latitude))
+        return seasonalValue(a: a, b: b, c: c, d: d, latitude: latitude, dayOfYear: dayOfYear, year: year)
+    }
+
+    // Minutes from sunset to Isha (general shafaq) allowed by the Moonsighting Committee.
+    static func seasonAdjustedEveningTwilight(latitude: Double, dayOfYear: Int, year: Int) -> Double {
+        let a = 75 + ((25.60 / 55.0) * abs(latitude))
+        let b = 75 + ((2.050 / 55.0) * abs(latitude))
+        let c = 75 - ((9.210 / 55.0) * abs(latitude))
+        let d = 75 + ((6.140 / 55.0) * abs(latitude))
+        return seasonalValue(a: a, b: b, c: c, d: d, latitude: latitude, dayOfYear: dayOfYear, year: year)
+    }
+
+    static func seasonalValue(a: Double, b: Double, c: Double, d: Double,
+                              latitude: Double, dayOfYear: Int, year: Int) -> Double {
+        let dyy = Double(daysSinceSolstice(dayOfYear: dayOfYear, year: year, latitude: latitude))
+        if dyy < 91 {
+            return a + (b - a) / 91.0 * dyy
+        } else if dyy < 137 {
+            return b + (c - b) / 46.0 * (dyy - 91)
+        } else if dyy < 183 {
+            return c + (d - c) / 46.0 * (dyy - 137)
+        } else if dyy < 229 {
+            return d + (c - d) / 46.0 * (dyy - 183)
+        } else if dyy < 275 {
+            return c + (b - c) / 46.0 * (dyy - 229)
+        }
+        return b + (a - b) / 91.0 * (dyy - 275)
+    }
+
+    // Days since the winter solstice (northern) or summer solstice (southern hemisphere).
+    static func daysSinceSolstice(dayOfYear: Int, year: Int, latitude: Double) -> Int {
+        let daysInYear = isLeapYear(year) ? 366 : 365
+        if latitude >= 0 {
+            let days = dayOfYear + 10
+            return days >= daysInYear ? days - daysInYear : days
+        }
+        let days = dayOfYear - (isLeapYear(year) ? 173 : 172)
+        return days < 0 ? days + daysInYear : days
+    }
+
     // the night portion used for adjusting times in higher latitudes
     func nightPortion(_ angle: Double) -> Double {
         var calc = 0.0
@@ -569,9 +681,11 @@ open class Prayer {
     }
 
     open func tuneTimes(_ times: [Double]) -> [Double] {
+        let methodMinutes = methodAdjustments[caculationMethod] ?? []
         var aTimes: [Double] = []
         for i in 0 ..< times.count {
-            aTimes.append(times[i] + offsets[i] / 60.0)
+            let minutes = offsets[i] + (i < methodMinutes.count ? methodMinutes[i] : 0)
+            aTimes.append(times[i] + minutes / 60.0)
         }
 
         return aTimes

@@ -127,6 +127,25 @@ print("next prayer interval: \(prayerTime!.nextPrayerInterval())")
 print("next prayer time remaining: \(prayerTime!.nextPrayerTimeRemaining())")
 ```
 
+Calculation methods (`Prayer.CalculationMethods`):
+
+| Case | Fajr | Isha | Notes |
+| --- | --- | --- | --- |
+| `makkah` | 18.5° | 90 min after Maghrib | Umm al-Qura, Makkah |
+| `mwl` | 18° | 17° | Muslim World League |
+| `isna` | 15° | 15° | Islamic Society of North America |
+| `karachi` | 18° | 18° | University of Islamic Sciences, Karachi |
+| `egypt` | 18° | 17° | Egyptian General Authority of Survey |
+| `jafari` | 16° | 14° | Ithna Ashari (Maghrib 4°) |
+| `tehran` | 17.7° | 14° | University of Tehran (Maghrib 4.5°) |
+| `dubai` | 18.2° | 18.2° | UAE; Sunrise −3, Dhuhr/Asr/Maghrib +3 min |
+| `kuwait` | 18° | 17.5° | Kuwait |
+| `qatar` | 18° | 90 min after Maghrib | Qatar |
+| `turkey` | 18° | 17° | Diyanet approximation; Sunrise −7, Dhuhr +5, Asr +4, Maghrib +7 min |
+| `moonsightingCommittee` | 18° | 18° | Seasonal limits on Fajr and Isha, one seventh of the night at or above 55°; Dhuhr +5, Maghrib +3 min. Ignores the high-latitude setting. |
+
+`offsets` take minutes in either 6 slots (Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha) or 7 slots (Fajr, Sunrise, Dhuhr, Asr, Sunset, Maghrib, Isha; the Sunset slot is ignored).
+
 ### Azkars (Hisnul Muslim)
 
 Get all azkars from (**Hisnul Muslim** book) that is categorized by (`Category`, `Chapter`, and `Item`) and also the azkars are available for these languages (`en`, `ar`, `ckb`, `fa`, and `ru`)
