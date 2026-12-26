@@ -29,30 +29,51 @@ public struct PrayerTime {
     
     // MARK: - Internal Methods
 
-    /// Apply offests to the current prayer times.
+    /// Apply minute offsets to the current prayer times.
     ///
-    /// - Parameter offsets: List of double values as prayer offsets.
+    /// Two layouts are accepted:
+    /// - 6 values: Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha.
+    /// - 7 values, the order `Prayer` calculates in: Fajr, Sunrise, Dhuhr, Asr, Sunset, Maghrib, Isha.
+    ///   The Sunset value is ignored because `PrayerTime` has no sunset.
+    ///
+    /// Missing values count as 0, so a short array never crashes.
+    ///
+    /// - Parameter offsets: List of double values as prayer offsets, in minutes.
     mutating func applyOffsets(_ offsets: [Double]) {
-        fajr = fajr.addMinutes(offsets[0])
-        sunrise = sunrise.addMinutes(offsets[1])
-        dhuhr = dhuhr.addMinutes(offsets[2])
-        asr = asr.addMinutes(offsets[3])
-        maghrib = maghrib.addMinutes(offsets[4])
-        isha = isha.addMinutes(offsets[5])
+        let ordered = offsets.count >= 7
+            ? [offsets[0], offsets[1], offsets[2], offsets[3], offsets[5], offsets[6]]
+            : offsets
+        func offset(_ index: Int) -> Double { index < ordered.count ? ordered[index] : 0 }
+
+        fajr = fajr.addMinutes(offset(0))
+        sunrise = sunrise.addMinutes(offset(1))
+        dhuhr = dhuhr.addMinutes(offset(2))
+        asr = asr.addMinutes(offset(3))
+        maghrib = maghrib.addMinutes(offset(4))
+        isha = isha.addMinutes(offset(5))
     }
 
     /// Apply daylight saving time to the current prayer times.
-    mutating func applyDST() {
-        let isDST = TimeZone.current.isDaylightSavingTime()
+    ///
+    /// Fixed prayer times are stored in standard time. The shift is the daylight-saving offset in
+    /// effect on `date`, the day the times are for, not on the day the app happens to run.
+    ///
+    /// - Parameters:
+    ///   - date: The day these prayer times belong to.
+    ///   - timeZone: Time zone to check. Defaults to the device time zone.
+    mutating func applyDST(for date: Date, timeZone: TimeZone = .current) {
+        var calendar = Calendar.current
+        calendar.timeZone = timeZone
+        let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
+        let shift = timeZone.daylightSavingTimeOffset(for: noon)
+        guard shift != 0 else { return }
 
-        if isDST {
-            fajr = fajr.addHours(1)
-            sunrise = sunrise.addHours(1)
-            dhuhr = dhuhr.addHours(1)
-            asr = asr.addHours(1)
-            maghrib = maghrib.addHours(1)
-            isha = isha.addHours(1)
-        }
+        fajr = fajr.addingTimeInterval(shift)
+        sunrise = sunrise.addingTimeInterval(shift)
+        dhuhr = dhuhr.addingTimeInterval(shift)
+        asr = asr.addingTimeInterval(shift)
+        maghrib = maghrib.addingTimeInterval(shift)
+        isha = isha.addingTimeInterval(shift)
     }
 
     // MARK: - Public Methods

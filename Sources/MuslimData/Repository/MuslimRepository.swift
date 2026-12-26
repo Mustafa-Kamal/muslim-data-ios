@@ -54,7 +54,7 @@ public class MuslimRepository: Repository {
         var prayerTime: PrayerTime?
         if location.hasFixedPrayerTime {
             prayerTime = try await DBHelper.shared.prayerTimes(location: location, date: date)
-            prayerTime?.applyDST()
+            prayerTime?.applyDST(for: date)
         } else {
             prayerTime = Prayer.getPrayerTimes(location: location, date: date, attributes: attributes)
         }
