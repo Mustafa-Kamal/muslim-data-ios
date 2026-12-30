@@ -7,6 +7,19 @@
 
 import Foundation
 
+extension Calendar {
+    /// Gregorian calendar in the device time zone.
+    ///
+    /// Prayer data (fixed timetables, astronomical formulas) is keyed by Gregorian dates.
+    /// `Calendar.current` follows the user's region and can be Islamic, Buddhist or Japanese,
+    /// whose years and months differ, so it must never be used to read or build such dates.
+    static var gregorianDevice: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar
+    }
+}
+
 extension Date {
 
     /// Format date to "MM-dd" pattern which will be used to get prayers for this date in the prayer database.
@@ -14,7 +27,9 @@ extension Date {
     /// - Returns: Formatted date by "MM-dd" pattern.
     func toDBDate() -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "us")
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar.gregorianDevice
+        formatter.timeZone = .current
         formatter.dateFormat = "MM-dd"
         return formatter.string(from: self)
     }
