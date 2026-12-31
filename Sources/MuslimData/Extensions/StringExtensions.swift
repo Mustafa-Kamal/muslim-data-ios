@@ -19,7 +19,7 @@ extension String {
         let minuteIndex = index(endIndex, offsetBy: -2)
         let minuteFromTime = Int(self[minuteIndex...])
 
-        let calendar = Calendar.current
+        let calendar = Calendar.gregorianDevice
         var dateComponents = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
         dateComponents.hour = hourFromTime
         dateComponents.minute = minuteFromTime

@@ -146,7 +146,7 @@ open class Prayer {
         dateComponents.year = year
         dateComponents.month = month
         dateComponents.day = day
-        let calendar = Calendar.current.date(from: dateComponents)
+        let calendar = Calendar.gregorianDevice.date(from: dateComponents)
         let ms = (calendar?.timeIntervalSince1970)! * 1000 // # of milliseconds since midnight Jan 1,
         // 1970
         let days = floor(ms / (1000.0 * 60.0 * 60.0 * 24.0))
@@ -253,7 +253,7 @@ open class Prayer {
 
     // return prayer times for a given date
     open func getPrayerTimes(_ date: Date, latitude: Double, longitude: Double) -> [String: String] {
-        let calendar = Calendar.current
+        let calendar = Calendar.gregorianDevice
         let year = calendar.component(.year, from: date)
         let month = calendar.component(.month, from: date)
         let day = calendar.component(.day, from: date)
@@ -266,13 +266,13 @@ open class Prayer {
     /// The offset is read at local noon of that day rather than at the current moment, so
     /// times for a day on the other side of a daylight-saving change get that day's offset.
     /// Noon also keeps clear of the change itself, which happens at night.
-    static func timeZoneOffsetHours(for date: Date, calendar: Calendar = .current) -> Double {
+    static func timeZoneOffsetHours(for date: Date, calendar: Calendar = .gregorianDevice) -> Double {
         let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
         return Double(calendar.timeZone.secondsFromGMT(for: noon)) / 3600.0
     }
 
     static func getPrayerTimes(location: Location, date: Date, attributes: PrayerAttribute,
-                               calendar: Calendar = .current) -> PrayerTime? {
+                               calendar: Calendar = .gregorianDevice) -> PrayerTime? {
         let prayers = Prayer(method: attributes.method, asrJuristic: attributes.asrMethod,
                              adjustHighLats: attributes.adjustAngle, timeFormat: .time24)
         let year = calendar.component(.year, from: date)
@@ -301,7 +301,7 @@ open class Prayer {
     /// Turns a local time in hours since midnight of `date`'s day into a `Date`, rounded to the
     /// nearest minute. Hours past 24 (an Isha after midnight) land on the next day and negative
     /// hours (a Fajr before midnight) on the previous day, instead of wrapping onto the same day.
-    static func localDate(hours: Double, on date: Date, calendar: Calendar = .current) -> Date? {
+    static func localDate(hours: Double, on date: Date, calendar: Calendar = .gregorianDevice) -> Date? {
         guard hours.isFinite else { return nil }
         let totalMinutes = Int(floor(hours * 60.0 + 0.5))
         let dayOffset = Int(floor(Double(totalMinutes) / 1440.0))

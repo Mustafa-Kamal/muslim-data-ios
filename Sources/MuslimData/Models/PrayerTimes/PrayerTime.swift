@@ -62,7 +62,7 @@ public struct PrayerTime {
     ///   - date: The day these prayer times belong to.
     ///   - timeZone: Time zone to check. Defaults to the device time zone.
     mutating func applyDST(for date: Date, timeZone: TimeZone = .current) {
-        var calendar = Calendar.current
+        var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
         let shift = timeZone.daylightSavingTimeOffset(for: noon)
@@ -114,7 +114,7 @@ public struct PrayerTime {
 
         // If all prayer times passed then return remaining time interval for next Fajr prayer.
         if index == -1 {
-            let calendar = Calendar.current
+            let calendar = Calendar.gregorianDevice
             var components = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: prayers[0])
             components.day = components.day! + 1
             let newFajr = calendar.date(from: components)!
